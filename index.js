@@ -142,8 +142,17 @@ app.get("/api/ice", async (req, res) => {
 // Serve the built client when it exists, so one process can host everything.
 const distDir = path.join(__dirname, "Client", "dist");
 if (fs.existsSync(path.join(distDir, "index.html"))) {
-	app.use(express.static(distDir, { index: "index.html", maxAge: "1h" }));
-	app.get("*", (req, res) => res.sendFile(path.join(distDir, "index.html")));
+	// index.html must never be cached: it names the hashed bundles, which change on every deploy.
+	const noCache = (res) => res.setHeader("Cache-Control", "no-cache");
+	app.use(express.static(distDir, {
+		index: "index.html",
+		maxAge: "1h",
+		setHeaders: (res, file) => file.endsWith(".html") && noCache(res),
+	}));
+	app.get("*", (req, res) => {
+		noCache(res);
+		res.sendFile(path.join(distDir, "index.html"));
+	});
 } else {
 	app.get("/", (req, res) => res.send("Signaling server running"));
 }

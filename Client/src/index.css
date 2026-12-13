@@ -1164,3 +1164,14 @@ a {
     transition: none !important;
   }
 }
+
+.tile video.fit {
+  object-fit: contain;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .preview {
+    aspect-ratio: 3 / 4;
+    max-height: 55vh;
+  }
+}
