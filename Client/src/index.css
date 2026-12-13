@@ -429,6 +429,8 @@ a {
 
 .call {
   height: 100%;
+  /* dvh tracks mobile browser toolbars, so the controls stay on screen */
+  height: 100dvh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;

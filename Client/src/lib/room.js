@@ -29,7 +29,8 @@ const MAX_MESSAGES = 5000;
 const MAX_STROKES = 400;
 const MAX_POINTS = 6000;
 const MAX_DC_MESSAGE = 64 * 1024;
-const UNVERIFIED_TIMEOUT = 30_000;
+// The server caps rooms at 4; this only stops a hostile server from making us open endless connections.
+const MAX_PEERS = 8;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 function parseIceServers(raw) {
@@ -93,7 +94,8 @@ export class RoomClient extends EventTarget {
     }
     if (this.status === "left") return;
 
-    const socket = io(SERVER_URL, { transports: ["websocket", "polling"] });
+    // Default transports: start on HTTP long-polling, then upgrade. Survives networks that break WebSockets.
+    const socket = io(SERVER_URL);
     this.#socket = socket;
 
     socket.on("connect", async () => {
@@ -198,6 +200,7 @@ export class RoomClient extends EventTarget {
    */
   #addPeer(id, initiator) {
     if (typeof id !== "string" || id === this.selfId || this.peers.has(id)) return;
+    if (this.peers.size >= MAX_PEERS) return;
 
     const pc = new RTCPeerConnection({ iceServers: this.#ice.servers });
     const peer = {
@@ -224,7 +227,6 @@ export class RoomClient extends EventTarget {
       recvSeq: 0,
       inbox: Promise.resolve(),
       outbox: Promise.resolve(),
-      timer: null,
       failTimer: null,
       failed: false,
     };
@@ -288,10 +290,8 @@ export class RoomClient extends EventTarget {
     this.#syncTracks(peer);
     this.#armFailTimer(peer, FAILED_AFTER_MS + 10_000);
 
-    // Someone who never proves they hold the code is dropped quietly.
-    peer.timer = setTimeout(() => {
-      if (!peer.verified) this.#removePeer(id);
-    }, UNVERIFIED_TIMEOUT);
+    // An unverified peer stays hidden until the server says it left. Dropping it on a timer broke
+    // calls whose other side was a phone that had the page in the background (e.g. sharing the link).
   }
 
   async #negotiate(peer) {
@@ -329,7 +329,6 @@ export class RoomClient extends EventTarget {
     const peer = this.peers.get(id);
     if (!peer) return;
     this.peers.delete(id);
-    clearTimeout(peer.timer);
     clearTimeout(peer.failTimer);
     peer.pc.onnegotiationneeded = null;
     peer.pc.onicecandidate = null;
