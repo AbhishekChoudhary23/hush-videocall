@@ -27,6 +27,9 @@ const MAX_NAME = 32;
 const MAX_CHAT = 2000;
 const MAX_MESSAGES = 5000;
 const MAX_STROKES = 400;
+// Disappearing ink: a stroke stays FADE_HOLD ms after its last point, then fades out over FADE_OUT ms.
+export const FADE_HOLD = 1500;
+export const FADE_OUT = 1500;
 const MAX_POINTS = 6000;
 const MAX_DC_MESSAGE = 64 * 1024;
 // The server caps rooms at 4; this only stops a hostile server from making us open endless connections.
@@ -276,6 +279,7 @@ export class RoomClient extends EventTarget {
       this.#sendTo(peer, { t: "hello", name: this.name, state: this.#localState() });
       if (this.screenStream) {
         for (const [key, s] of this.strokes) {
+          if (s.fade) continue; // gone before a newcomer could see it anyway
           this.#sendTo(peer, { t: "anno", op: "stroke", key, color: s.color, size: s.size, pts: s.pts });
         }
       }
@@ -629,11 +633,11 @@ export class RoomClient extends EventTarget {
   }
 
   /** Coordinates are fractions (0..1) of the shared picture, so every screen size agrees. */
-  annoStart(color, size, x, y) {
+  annoStart(color, size, x, y, fade = false) {
     if (!this.sharer || this.strokes.size >= MAX_STROKES) return null;
     const id = String(++this.#strokeSeq);
-    this.strokes.set(`${this.selfId}:${id}`, { owner: this.selfId, color, size, pts: [x, y] });
-    this.#broadcast({ t: "anno", op: "start", id, color, size, x, y });
+    this.strokes.set(`${this.selfId}:${id}`, { owner: this.selfId, color, size, pts: [x, y], fade, t: Date.now() });
+    this.#broadcast({ t: "anno", op: "start", id, color, size, x, y, fade });
     this.#annoChanged();
     return id;
   }
@@ -642,8 +646,20 @@ export class RoomClient extends EventTarget {
     const stroke = this.strokes.get(`${this.selfId}:${id}`);
     if (!stroke || stroke.pts.length + pts.length > MAX_POINTS) return;
     stroke.pts.push(...pts);
+    stroke.t = Date.now();
     this.#broadcast({ t: "anno", op: "pts", id, pts });
     this.#annoChanged();
+  }
+
+  /** Drops faded-out strokes locally (every side times them the same way, so no message). True while any are still fading. */
+  annoExpire(now = Date.now()) {
+    let pending = false;
+    for (const [key, s] of this.strokes) {
+      if (!s.fade) continue;
+      if (now - s.t >= FADE_HOLD + FADE_OUT) this.strokes.delete(key);
+      else pending = true;
+    }
+    return pending;
   }
 
   annoUndo() {
@@ -673,7 +689,7 @@ export class RoomClient extends EventTarget {
         const y = unit(msg.y);
         if (typeof msg.id !== "string" || msg.id.length > 16) return;
         if (x === null || y === null || !validBrush(msg) || this.strokes.size >= MAX_STROKES) return;
-        this.strokes.set(key, { owner: peer.id, color: msg.color, size: msg.size, pts: [x, y] });
+        this.strokes.set(key, { owner: peer.id, color: msg.color, size: msg.size, pts: [x, y], fade: msg.fade === true, t: Date.now() });
         break;
       }
       case "pts": {
@@ -681,6 +697,7 @@ export class RoomClient extends EventTarget {
         const pts = cleanPoints(msg.pts);
         if (!stroke || !pts || stroke.pts.length + pts.length > MAX_POINTS) return;
         stroke.pts.push(...pts);
+        stroke.t = Date.now();
         break;
       }
       case "del":

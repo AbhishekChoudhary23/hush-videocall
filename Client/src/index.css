@@ -614,6 +614,91 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* ------------------------------------------------- stage + floating tile */
+
+.stage {
+  position: relative;
+  height: 100%;
+}
+
+.pip {
+  position: absolute;
+  z-index: 5;
+  width: clamp(120px, 24%, 260px);
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pip.dragging {
+  cursor: grabbing;
+  z-index: 6;
+}
+
+.pip-top {
+  top: 12px;
+}
+
+.pip-bottom {
+  bottom: 12px;
+}
+
+.pip-left {
+  left: 12px;
+}
+
+.pip-right {
+  right: 12px;
+}
+
+.pip .tile {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border-color: var(--line-strong);
+}
+
+.pip .tile-label {
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+}
+
+.pip-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.pip-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: rgba(13, 14, 16, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.pip-btn:hover {
+  background: rgba(45, 49, 54, 0.9);
+}
+
+@media (orientation: portrait) {
+  .pip {
+    width: clamp(96px, 30%, 170px);
+    aspect-ratio: 3 / 4;
+  }
+}
+
 /* ---------------------------------------------------------- screen share */
 
 .share-layout {

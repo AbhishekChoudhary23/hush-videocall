@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil, Trash2, Undo2 } from "lucide-react";
+import { Hourglass, Pencil, Trash2, Undo2 } from "lucide-react";
+import { FADE_HOLD, FADE_OUT } from "../lib/room";
 
 const COLORS = ["#ff5d5d", "#ffd166", "#c9f26c", "#5db8ff", "#ffffff"];
 const BRUSH = 4; // thousandths of the picture width
@@ -17,6 +18,7 @@ export default function ShareStage({ client, sharer }) {
   const frame = useRef(0);
   const [drawing, setDrawing] = useState(false);
   const [color, setColor] = useState(COLORS[0]);
+  const [fade, setFade] = useState(false);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -24,9 +26,11 @@ export default function ShareStage({ client, sharer }) {
     el.play?.().catch(() => {});
   }, [sharer.stream]);
 
-  const paint = useCallback(() => {
+  const paint = useCallback(function draw() {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const now = Date.now();
+    const fading = client.annoExpire(now);
     const ctx = canvas.getContext("2d");
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
@@ -35,6 +39,7 @@ export default function ShareStage({ client, sharer }) {
     for (const stroke of client.strokes.values()) {
       const { pts } = stroke;
       const w = Math.max(1, (stroke.size / 1000) * width);
+      ctx.globalAlpha = stroke.fade ? Math.min(1, Math.max(0, 1 - (now - stroke.t - FADE_HOLD) / FADE_OUT)) : 1;
       ctx.strokeStyle = ctx.fillStyle = stroke.color;
       ctx.lineWidth = w;
       if (pts.length === 2) {
@@ -47,6 +52,12 @@ export default function ShareStage({ client, sharer }) {
       ctx.moveTo(pts[0] * width, pts[1] * height);
       for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i] * width, pts[i + 1] * height);
       ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Keep redrawing while disappearing ink is fading out.
+    if (fading) {
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(draw);
     }
   }, [client]);
 
@@ -113,7 +124,7 @@ export default function ShareStage({ client, sharer }) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = point(e);
-    active.current = client.annoStart(color, BRUSH, x, y);
+    active.current = client.annoStart(color, BRUSH, x, y, fade);
   };
 
   const onPointerMove = (e) => {
@@ -166,6 +177,14 @@ export default function ShareStage({ client, sharer }) {
                 />
               ))}
             </div>
+            <button
+              className={`pill-btn ${fade ? "on" : ""}`}
+              onClick={() => setFade((f) => !f)}
+              aria-pressed={fade}
+              title="Disappearing ink: marks fade away after 3 seconds"
+            >
+              <Hourglass size={16} /> Fade
+            </button>
             <button className="icon-btn" onClick={() => client.annoUndo()} aria-label="Undo my last stroke" title="Undo my last stroke">
               <Undo2 size={16} />
             </button>

@@ -6,7 +6,7 @@ import { hueFor, initials } from "../lib/util";
  * One participant. The <video> stays mounted even while the camera is off,
  * because it is also what plays that person's audio.
  */
-export default function VideoTile({ stream, name, label, self = false, audioOn, videoOn, connecting = false, failed = false }) {
+export default function VideoTile({ stream, name, label, self = false, mirror = self, audioOn, videoOn, connecting = false, failed = false }) {
   const ref = useRef(null);
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function VideoTile({ stream, name, label, self = false, audioOn, 
 
   return (
     <div className="tile">
-      {stream && <video ref={ref} className={self ? "mirror" : ""} autoPlay playsInline muted={self} />}
+      {stream && <video ref={ref} className={mirror ? "mirror" : ""} autoPlay playsInline muted={self} />}
       {!videoOn && (
         <div className="tile-cover">
           <div className="avatar" style={{ "--hue": hueFor(name) }}>

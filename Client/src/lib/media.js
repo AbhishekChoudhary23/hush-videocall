@@ -15,6 +15,8 @@ export class LocalMedia extends EventTarget {
   audioError = null;
   videoError = null;
   stopped = false;
+  facing = "user"; // "user" (front) or "environment" (rear)
+  canFlip = false; // more than one camera available
 
   /** Asks for both devices, falling back to whichever one is available. */
   async init() {
@@ -27,6 +29,36 @@ export class LocalMedia extends EventTarget {
     } catch {
       await Promise.all([this.setAudio(true), this.setVideo(true)]);
     }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      this.canFlip = devices.filter((d) => d.kind === "videoinput").length > 1;
+      this.#changed();
+    } catch {
+      /* no device list: keep the flip button hidden */
+    }
+  }
+
+  /** Switches between front and rear camera, falling back to the current one. */
+  async flipCamera() {
+    if (this.stopped || !this.videoTrack) return;
+    const next = this.facing === "user" ? "environment" : "user";
+    // Many phones cannot open a second camera while the first is still running.
+    this.#setVideoTrack(null);
+    this.#changed();
+    // Last attempt is loose, so a webcam that reports no facing mode still comes back on.
+    for (const [facing, facingMode] of [[next, { exact: next }], [this.facing, this.facing]]) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { ...VIDEO, facingMode } });
+        if (this.stopped) return stopAll(s);
+        this.facing = facing;
+        this.videoError = null;
+        this.#setVideoTrack(s.getVideoTracks()[0]);
+        break;
+      } catch (err) {
+        this.videoError = describe(err, "camera");
+      }
+    }
+    this.#changed();
   }
 
   async setAudio(on) {
@@ -51,7 +83,7 @@ export class LocalMedia extends EventTarget {
     if (this.stopped) return;
     if (on && !this.videoTrack) {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ video: VIDEO });
+        const s = await navigator.mediaDevices.getUserMedia({ video: { ...VIDEO, facingMode: this.facing } });
         if (this.stopped) return stopAll(s);
         this.videoError = null;
         this.#setVideoTrack(s.getVideoTracks()[0]);

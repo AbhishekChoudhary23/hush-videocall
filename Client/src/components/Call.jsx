@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   Check,
   Link2,
   Lock,
@@ -11,6 +12,7 @@ import {
   MonitorUp,
   PhoneOff,
   ShieldCheck,
+  SwitchCamera,
   Video,
   VideoOff,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import VideoTile from "./VideoTile";
 import ChatPanel from "./ChatPanel";
 import ShareStage from "./ShareStage";
 import Modal from "./Modal";
+import FloatingTile from "./FloatingTile";
 
 const ERRORS = {
   full: ["This call is full", "It already has the maximum number of people."],
@@ -39,6 +42,7 @@ export default function Call({ client, media, onLeave }) {
   const [unread, setUnread] = useState(0);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [swapped, setSwapped] = useState(false);
   const [toasts, setToasts] = useState([]);
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
@@ -131,27 +135,50 @@ export default function Call({ client, media, onLeave }) {
   const sharingSelf = sharer?.id === "self";
   const alone = peers.length === 0;
 
+  const selfTile = (
+    <VideoTile
+      self
+      mirror={media.facing === "user"}
+      stream={media.stream}
+      name={client.name}
+      label={`${client.name} (you)`}
+      audioOn={media.audioOn}
+      videoOn={media.videoOn}
+    />
+  );
+  const peerTile = (p) => (
+    <VideoTile
+      key={p.id}
+      stream={p.state.camId ? p.streams.get(p.state.camId) : null}
+      name={p.name}
+      audioOn={p.state.audio}
+      videoOn={p.state.video}
+      connecting={!p.open && !p.failed}
+      failed={p.failed}
+    />
+  );
   const tiles = (
     <>
-      <VideoTile
-        self
-        stream={media.stream}
-        name={client.name}
-        label={`${client.name} (you)`}
-        audioOn={media.audioOn}
-        videoOn={media.videoOn}
-      />
-      {peers.map((p) => (
-        <VideoTile
-          key={p.id}
-          stream={p.state.camId ? p.streams.get(p.state.camId) : null}
-          name={p.name}
-          audioOn={p.state.audio}
-          videoOn={p.state.video}
-          connecting={!p.open && !p.failed}
-          failed={p.failed}
-        />
-      ))}
+      {selfTile}
+      {peers.map(peerTile)}
+    </>
+  );
+
+  // One other person: either of you can be the big picture. With more, the others share the stage.
+  const canSwap = peers.length === 1;
+  const selfBig = canSwap && swapped;
+  const pipActions = (
+    <>
+      {media.canFlip && media.videoOn && (
+        <button className="pip-btn" onClick={() => media.flipCamera()} aria-label="Switch camera" title="Switch camera">
+          <SwitchCamera size={16} />
+        </button>
+      )}
+      {canSwap && (
+        <button className="pip-btn" onClick={() => setSwapped((v) => !v)} aria-label="Swap videos" title="Swap big and small video">
+          <ArrowLeftRight size={16} />
+        </button>
+      )}
     </>
   );
 
@@ -194,20 +221,25 @@ export default function Call({ client, media, onLeave }) {
             <ShareStage key={sharer.stream.id} client={client} sharer={sharer} />
             <div className="strip">{tiles}</div>
           </div>
+        ) : alone ? (
+          <div className="grid" data-count={2}>
+            {selfTile}
+            <div className="invite-card">
+              <h2>You&apos;re the only one here</h2>
+              <p>Send the invite to the people you want in this call. Anyone with it can join.</p>
+              <div className="invite-code mono">{client.code}</div>
+              <button className="btn btn-primary" onClick={copyInvite}>
+                {copied ? <Check size={18} /> : <Link2 size={18} />}
+                {copied ? "Link copied" : "Copy invite link"}
+              </button>
+            </div>
+          </div>
         ) : (
-          <div className="grid" data-count={alone ? 2 : peers.length + 1}>
-            {tiles}
-            {alone && (
-              <div className="invite-card">
-                <h2>You&apos;re the only one here</h2>
-                <p>Send the invite to the people you want in this call. Anyone with it can join.</p>
-                <div className="invite-code mono">{client.code}</div>
-                <button className="btn btn-primary" onClick={copyInvite}>
-                  {copied ? <Check size={18} /> : <Link2 size={18} />}
-                  {copied ? "Link copied" : "Copy invite link"}
-                </button>
-              </div>
-            )}
+          <div className="stage">
+            <div className="grid" data-count={selfBig ? 1 : peers.length}>
+              {selfBig ? selfTile : peers.map(peerTile)}
+            </div>
+            <FloatingTile actions={pipActions}>{selfBig ? peerTile(peers[0]) : selfTile}</FloatingTile>
           </div>
         )}
       </main>
@@ -228,16 +260,20 @@ export default function Call({ client, media, onLeave }) {
             onClick={() => media.setVideo(!media.videoOn)}
             icon={media.videoOn ? <Video size={20} /> : <VideoOff size={20} />}
           />
-          {canShareScreen && (
-            <ControlButton
-              label={sharingSelf ? "Stop sharing" : "Share screen"}
-              active={sharingSelf}
-              disabled={!!sharer && !sharingSelf}
-              title={sharer && !sharingSelf ? `${sharer.name} is already sharing` : undefined}
-              onClick={() => (sharingSelf ? client.stopScreenShare() : client.startScreenShare())}
-              icon={sharingSelf ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
-            />
-          )}
+          <ControlButton
+            label={sharingSelf ? "Stop sharing" : "Share screen"}
+            active={sharingSelf}
+            disabled={!!sharer && !sharingSelf}
+            title={sharer && !sharingSelf ? `${sharer.name} is already sharing` : undefined}
+            onClick={() =>
+              !canShareScreen
+                ? toast("Phone browsers can't share the screen. Share from a computer instead.")
+                : sharingSelf
+                ? client.stopScreenShare()
+                : client.startScreenShare()
+            }
+            icon={sharingSelf ? <MonitorOff size={20} /> : <MonitorUp size={20} />}
+          />
         </div>
 
         <div className="controls-group">
